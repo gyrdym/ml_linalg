@@ -18,6 +18,16 @@ void main() {
         expect(centered.sum(), 0);
       });
 
+      test('sum ignores padding copied into a mutable vector', () {
+        final x = Vector.fromList([1, 2, 3], dtype: dtype);
+        final centered = x - x.mean();
+        final mutable = centered.toMutable()..multiply(centered);
+        final squared = mutable.toVector();
+
+        expect(squared.toList(), [1, 0, 1]);
+        expect(squared.sum(), 2);
+      });
+
       test('division padding does not discard earlier contributions', () {
         final x = Vector.fromList([1, 2, 3, 4, 5], dtype: dtype);
         final ones = x / x;
