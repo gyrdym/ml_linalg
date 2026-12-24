@@ -163,6 +163,16 @@ class Float32x4Vector
 
   bool get _isLastBucketNotFull => length % _bucketSize > 0;
 
+  int get _fullBucketCount => length ~/ _bucketSize;
+
+  // Padding can contain arbitrary values, including NaN after division.
+  // Read only the logical lanes without modifying a shared SIMD buffer.
+  Float32x4 get _partialBucket {
+    final last = _getSimdList()[_fullBucketCount];
+    final n = length % _bucketSize;
+    return Float32x4(last.x, n > 1 ? last.y : 0.0, n > 2 ? last.z : 0.0, 0.0);
+  }
+
   @override
   bool operator ==(Object other) {
     if (other is Float32x4Vector) {
@@ -173,13 +183,14 @@ class Float32x4Vector
       final firstList = _getSimdList();
       final secondList = other._getSimdList();
 
-      for (var i = 0; i < _numOfBuckets; i++) {
+      for (var i = 0; i < _fullBucketCount; i++) {
         if (!_simdHelper.areLanesEqual(firstList[i], secondList[i])) {
           return false;
         }
       }
 
-      return true;
+      return !_isLastBucketNotFull ||
+          _simdHelper.areLanesEqual(_partialBucket, other._partialBucket);
     }
 
     return false;
@@ -191,10 +202,12 @@ class Float32x4Vector
           return 0;
         }
 
-        var i = 0;
-
-        final summed = _getSimdList()
-            .reduce((sum, element) => sum + element.scale((31 * (i++)) * 1.0));
+        final list = _getSimdList();
+        var summed = _fullBucketCount == 0 ? _partialBucket : list.first;
+        for (var i = 1; i < _numOfBuckets; i++) {
+          final bucket = i < _fullBucketCount ? list[i] : _partialBucket;
+          summed += bucket.scale(31.0 * (i - 1));
+        }
 
         return length + _simdHelper.sumLanesForHash(summed).hashCode;
       }, skipCaching: false);
@@ -525,8 +538,12 @@ class Float32x4Vector
       final secondList = vector._getSimdList();
       var sum = Float32x4.zero();
 
-      for (var i = 0; i < _numOfBuckets; i++) {
+      for (var i = 0; i < _fullBucketCount; i++) {
         sum += firstList[i] * secondList[i];
+      }
+
+      if (_isLastBucketNotFull) {
+        sum += _partialBucket * vector._partialBucket;
       }
 
       return _simdHelper.sumLanes(sum);
@@ -541,9 +558,20 @@ class Float32x4Vector
       return double.nan;
     }
 
-    return _cache.get(vectorSumKey,
-        () => _simdHelper.sumLanes(_getSimdList().reduce((a, b) => a + b)),
-        skipCaching: skipCaching);
+    return _cache.get(vectorSumKey, () {
+      final list = _getSimdList();
+      var sum = Float32x4.zero();
+
+      for (var i = 0; i < _fullBucketCount; i++) {
+        sum += list[i];
+      }
+
+      if (_isLastBucketNotFull) {
+        sum += _partialBucket;
+      }
+
+      return _simdHelper.sumLanes(sum);
+    }, skipCaching: skipCaching);
   }
 
   @override
