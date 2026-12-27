@@ -1,5 +1,9 @@
 # Changelog
 
+## 13.13.1
+- `Vector`:
+  - fixed handling of SIMD padding in `sum`, `dot`, `==` and `hashCode`
+
 ## 13.13.0
 - `MutableVector`:
   - added a mutable vector copy for in-place `add`, `subtract`, `multiply`,
